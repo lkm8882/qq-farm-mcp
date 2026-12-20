@@ -432,7 +432,7 @@ impl Manager {
 
         // 微信 loginBuffer 必须通过 MMTLS 换码（使用微信小游戏 AppID）；QQ 小程序授权已经给出游戏 code。
         // 若 loginBuffer 失效（ManualAuth 被拒绝）且有 refresh_token，自动续期刷新 loginBuffer 后重试一次。
-        let code = if is_qq {
+        let code = if is_qq || account.manual_code {
             account.login_buffer.clone()
         } else {
             match qqfarm_login::mmtls::issue_farm_code(
@@ -485,7 +485,11 @@ impl Manager {
         )
         .context("初始化 TSDK 失败")?;
         let tsdk = Arc::new(Mutex::new(tsdk));
-        let open_id = account.open_id().to_string();
+        let open_id = if account.manual_code {
+            String::new()
+        } else {
+            account.open_id().to_string()
+        };
         if !open_id.is_empty() {
             // TSDK 身份绑定失败会让后续加密/ACE 数据全部不可用，不能静默忽略。
             tsdk.lock()
@@ -501,7 +505,7 @@ impl Manager {
             GatewayConfig {
                 platform,
                 code: code.clone(),
-                open_id: String::new(),
+                open_id: if is_qq { account_id.clone() } else { String::new() },
                 ..Default::default()
             },
             tsdk,

@@ -176,6 +176,15 @@ impl QqLogin {
             .and_then(|value| value.as_str())
             .filter(|value| valid_login_code(value))
             .ok_or_else(|| anyhow!("QQ 游戏授权码为空或格式无效"))?;
+        // ide/login 失败时 code 是形如 "-10001" 的错误码字符串，不能当授权码存。
+        if code.starts_with('-') && code[1..].chars().all(|c| c.is_ascii_digit()) {
+            let detail = ["msg", "message", "errmsg", "error", "data"]
+                .iter()
+                .filter_map(|key| parsed.get(key).map(|v| format!("{key}={v}")))
+                .collect::<Vec<_>>()
+                .join(" ");
+            bail!("QQ 游戏授权码兑换被拒绝: code={code} {detail}");
+        }
         Ok(code.to_string())
     }
 

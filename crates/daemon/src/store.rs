@@ -68,6 +68,9 @@ pub struct Account {
     pub refresh_token: String,
     #[serde(default)]
     pub login_type: String,
+    /// 手动抓包的游戏 code（已是最终 code，不再换码）。
+    #[serde(default)]
+    pub manual_code: bool,
     /// 凭证到期时间（Unix 秒）。
     #[serde(default, deserialize_with = "deserialize_i64_or_string")]
     pub expires_at: i64,
@@ -288,6 +291,7 @@ impl AccountStore {
             access_token: credentials.access_token.clone(),
             refresh_token: credentials.refresh_token.clone(),
             login_type: credentials.login_type.clone(),
+            manual_code: false,
             expires_at: credentials.expires_at,
             last_login_at: now,
             updated_at: now,
@@ -428,6 +432,7 @@ mod tests {
             access_token: "access".to_string(),
             refresh_token: "refresh".to_string(),
             login_type: "WX".to_string(),
+            manual_code: false,
             expires_at: now_secs() + 3600,
             last_login_at: now_secs(),
             updated_at: now_secs(),

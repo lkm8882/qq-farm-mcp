@@ -107,9 +107,16 @@ impl LoginFlow {
     /// 轮询期间让出锁，新会话可以立即取消旧的长轮询。
     pub async fn poll(&self) -> Result<Value> {
         let (token, mut session) = self.take()?;
-        let state = tokio::select! {
+        let state = match tokio::select! {
             _ = token.cancelled() => anyhow::bail!("二维码已被新会话替换"),
-            result = session.poll() => result?,
+            result = session.poll() => result,
+        } {
+            Ok(state) => state,
+            Err(error) => {
+                // Transient network errors must not destroy the QR session.
+                let _ = self.restore(&token, session);
+                return Err(error);
+            }
         };
         if !matches!(state, ScanState::Cancelled | ScanState::Expired) {
             self.restore(&token, session)?;
@@ -128,10 +135,16 @@ impl LoginFlow {
     /// 确认登录，换凭证。
     pub async fn confirm(&self) -> Result<qqfarm_login::Credentials> {
         let (token, mut session) = self.take()?;
-        let credentials = tokio::select! {
+        let credentials = match tokio::select! {
             biased;
             _ = token.cancelled() => anyhow::bail!("二维码已被新会话替换"),
-            result = session.confirm() => result.context("换取凭证失败")?,
+            result = session.confirm() => result.context("换取凭证失败"),
+        } {
+            Ok(credentials) => credentials,
+            Err(error) => {
+                let _ = self.restore(&token, session);
+                return Err(error);
+            }
         };
         info!(target: "login", "登录凭证已获取");
         Ok(credentials)

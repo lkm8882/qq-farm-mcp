@@ -51,6 +51,7 @@ pub async fn collect_overview(
                         access_token: String::new(),
                         refresh_token: String::new(),
                         login_type: String::new(),
+                        manual_code: false,
                         expires_at: 0,
                         last_login_at: session.connected_at,
                         updated_at: session.connected_at,

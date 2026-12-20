@@ -279,7 +279,14 @@ impl Gateway {
             tokio::time::timeout(connect_timeout, tokio_tungstenite::connect_async(request))
                 .await
                 .map_err(|_| anyhow!("连接游戏网关超时（{}s）", connect_timeout.as_secs()))?
-                .context("连接游戏网关失败")?;
+                .map_err(|error| match error {
+                    tokio_tungstenite::tungstenite::Error::Http(response) => anyhow!(
+                        "连接游戏网关失败: HTTP {} body={:?}",
+                        response.status(),
+                        response.body()
+                    ),
+                    other => anyhow!("连接游戏网关失败: {other}"),
+                })?;
         info!(target: "gateway", "网关已连接: {} (ver={})", config.server_url, config.client_version);
 
         let (mut sink, mut source) = stream.split();

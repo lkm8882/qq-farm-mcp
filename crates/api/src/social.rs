@@ -11,7 +11,11 @@ use crate::GameClient;
 
 /// 查好友列表。
 pub async fn get_all_friends(client: &GameClient) -> Result<friendpb::GetAllReply> {
-    client.call_empty(service::FRIEND, "GetAll").await
+    // 必须带 global_scene_id=1（农场场景），空请求会被服务端以 1000020 请求参数错误拒绝。
+    let request = friendpb::GetAllRequest {
+        global_scene_id: 1,
+    };
+    client.call(service::FRIEND, "GetAll", &request).await
 }
 
 /// 查指定玩家的游戏好友信息。
