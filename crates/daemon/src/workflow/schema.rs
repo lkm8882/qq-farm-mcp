@@ -595,23 +595,11 @@ impl StepAction {
                     bail!("friend_batch mode=loop 必须提供 put_account 和 clean_account");
                 }
             }
-            Self::FriendSteal {
-                host_gid,
-                friend_name,
-                farm,
-                ranch,
-            } => {
+            Self::FriendSteal { farm, ranch, .. } => {
                 if !farm && !ranch {
                     bail!("friend_steal 的 farm 和 ranch 不能同时为 false");
                 }
-                if host_gid.is_none()
-                    && friend_name
-                        .as_deref()
-                        .map(str::trim)
-                        .is_none_or(str::is_empty)
-                {
-                    bail!("friend_steal 需要提供 host_gid 或 friend_name");
-                }
+                // host_gid / friend_name 都留空表示自动偷全部好友。
             }
             Self::FriendItem {
                 host_gid,

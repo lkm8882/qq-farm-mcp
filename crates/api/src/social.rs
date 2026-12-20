@@ -11,11 +11,34 @@ use crate::GameClient;
 
 /// 查好友列表。
 pub async fn get_all_friends(client: &GameClient) -> Result<friendpb::GetAllReply> {
-    // 必须带 global_scene_id=1（农场场景），空请求会被服务端以 1000020 请求参数错误拒绝。
+    // 带 global_scene_id=1（农场场景）调用 GetAll；但部分账号服务端仍以
+    // 1000020 请求参数错误拒绝（2026-12-20 实测：空请求、scene=1、切回农场
+    // 场景、SyncAll 后重试均失败，而 GetGameFriends / InteractRecords 正常）。
+    // 失败时兜底：从互动记录收集出现过的好友 GID，再用 GetGameFriends
+    // 批量查询，至少覆盖常互动的好友，保证每日好友互动与自动偷菜可用。
     let request = friendpb::GetAllRequest {
         global_scene_id: 1,
     };
-    client.call(service::FRIEND, "GetAll", &request).await
+    match client.call(service::FRIEND, "GetAll", &request).await {
+        Ok(reply) => Ok(reply),
+        Err(error) => {
+            let records = match interact_records(client).await {
+                Ok(records) => records,
+                Err(_) => return Err(error),
+            };
+            let mut seen = std::collections::HashSet::new();
+            let gids: Vec<i64> = records
+                .records
+                .iter()
+                .map(|record| record.visitor_gid)
+                .filter(|gid| *gid > 0 && seen.insert(*gid))
+                .collect();
+            if gids.is_empty() {
+                return Err(error);
+            }
+            get_game_friends(client, &gids).await
+        }
+    }
 }
 
 /// 查指定玩家的游戏好友信息。

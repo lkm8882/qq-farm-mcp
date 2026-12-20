@@ -14,7 +14,91 @@ pub fn friend_item_interval_hours(item_id: i64) -> Option<i64> {
 
 // ==================== 4. 好友一键巡查/偷菜与偷牧场 ====================
 
+/// 偷好友农牧场。`host_gid` / `friend_name` 都留空时自动偷全部好友
+/// （好友列表走 `social::get_all_friends`，含互动记录兜底）。
 pub async fn run_friend_steal(
+    state: &Arc<ApiState>,
+    account_ids: Option<&[String]>,
+    host_gid: Option<i64>,
+    friend_name: Option<&str>,
+    do_farm: bool,
+    do_ranch: bool,
+    dry_run: bool,
+) -> Result<Value> {
+    let has_target = host_gid.is_some_and(|gid| gid > 0)
+        || friend_name.is_some_and(|name| !name.trim().is_empty());
+    if has_target {
+        return run_friend_steal_target(
+            state,
+            account_ids,
+            host_gid,
+            friend_name,
+            do_farm,
+            do_ranch,
+            dry_run,
+        )
+        .await;
+    }
+
+    let sessions = routine::ensure_target_sessions(state, account_ids).await?;
+    let mut seen = HashSet::new();
+    let mut targets: Vec<i64> = Vec::new();
+    for session in &sessions {
+        if let Ok(friends) = social::get_all_friends(&session.client).await {
+            for friend in friends.game_friends {
+                if friend.gid > 0 && friend.gid != session.gid && seen.insert(friend.gid) {
+                    targets.push(friend.gid);
+                }
+            }
+        }
+    }
+
+    let mut results = Vec::new();
+    let mut total_farm_stolen = 0u64;
+    let mut total_ranch_stolen_shelves = 0u64;
+    for gid in &targets {
+        match run_friend_steal_target(
+            state,
+            account_ids,
+            Some(*gid),
+            None,
+            do_farm,
+            do_ranch,
+            dry_run,
+        )
+        .await
+        {
+            Ok(report) => {
+                total_farm_stolen += report
+                    .get("total_farm_stolen")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                total_ranch_stolen_shelves += report
+                    .get("total_ranch_stolen_shelves")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                results.push(report);
+            }
+            Err(error) => results.push(json!({
+                "target_gid": gid,
+                "errors": [format!("偷好友失败: {error:#}")],
+            })),
+        }
+    }
+
+    Ok(json!({
+        "ok": true,
+        "dry_run": dry_run,
+        "all_friends": true,
+        "target_name": format!("全部好友（{}位）", targets.len()),
+        "friend_count": targets.len(),
+        "total_farm_stolen": total_farm_stolen,
+        "total_ranch_stolen_shelves": total_ranch_stolen_shelves,
+        "results": results,
+    }))
+}
+
+async fn run_friend_steal_target(
     state: &Arc<ApiState>,
     account_ids: Option<&[String]>,
     host_gid: Option<i64>,
